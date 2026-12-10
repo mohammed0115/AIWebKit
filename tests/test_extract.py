@@ -164,6 +164,19 @@ def test_section_and_pagination_links_are_not_articles() -> None:
     assert all(part not in url for url in links for part in blocked)
 
 
+def test_a_suffixed_section_is_not_an_article_and_a_wordpress_id_is() -> None:
+    from aiwebkit.extract import looks_like_article
+
+    host = "dabangasudan.org"
+    section = "https://www.dabangasudan.org/ar/category-ar/news-ar/refugees-displaced-ar"
+    story = "https://www.dabangasudan.org/ar/all-news/article/اعتصام-المناصير-يعيد-فتح-ملف"
+    assert looks_like_article(section, host) is False
+    assert looks_like_article(story, host) is True
+    assert looks_like_article("https://alsudaninews.com/?p=206782", "alsudaninews.com") is True
+    assert looks_like_article("https://alsudaninews.com/?cat=1", "alsudaninews.com") is False
+    assert looks_like_article("https://alsudaninews.com/?p=12", "alsudaninews.com") is False
+
+
 def test_a_dated_article_url_with_no_body_is_not_a_listing() -> None:
     link = " ".join(["عنوان"] * 40)
     items = "\n".join(f'<li><a href="/politics/na/{2271100 + n}">{link}</a></li>' for n in range(6))

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — branch `kits/w4-search`
+
+### Fixed
+
+- A section path such as `/category-ar/` is not an article link. A WordPress post id
+  (`?p=206782`) is. `?cat=` stays a section.
+
 ## Unreleased — branch `kits/w3-article-fixes`
 
 ### Fixed

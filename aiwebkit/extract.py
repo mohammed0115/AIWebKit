@@ -1179,19 +1179,32 @@ _MIN_SLUG = 12
 _LINK_DENSITY = 0.5
 
 
+def _excluded_segment(segment: str) -> bool:
+    """A section segment, including a suffixed one such as ``category-ar``."""
+    if segment in _EXCLUDE:
+        return True
+    head, sep, _rest = segment.partition("-")
+    return bool(sep) and head in _EXCLUDE
+
+
 def looks_like_article(url: str, host: str) -> bool:
     """A same-site URL that is probably one article, not a section, a file or the homepage.
 
     Documented heuristic (docs/USER_GUIDE.md): the host matches ``host`` (already without
     ``www.``). A numeric id (3+ digits, not a bare year), a ``/20xx/`` date plus a slug,
-    or a hyphenated slug of at least 12 characters at depth 2 or more. Paths with
-    ``category``, ``tag``, ``section`` or a pagination query are excluded.
+    a hyphenated slug of at least 12 characters at depth 2 or more, or a WordPress
+    ``?p=`` id. A section segment (``category``, ``category-ar``, ``tag``, ``section``)
+    or a pagination query is excluded.
     """
     parts = urlsplit(url)
     link_host = (parts.hostname or "").lower().removeprefix("www.")
     if not host or link_host != host:
         return False
     path = parts.path or "/"
+    query = {key.casefold(): value for key, value in parse_qsl(parts.query)}
+    # WordPress short links (``/?p=206782``). A category query (``?cat=``) is not one.
+    if re.fullmatch(r"\d{3,}", query.get("p", "")):
+        return True
     if path.rstrip("/").lower() in _HOME or path == "/":
         return False
     name = path.lower().rsplit("/", 1)[-1]
@@ -1202,7 +1215,7 @@ def looks_like_article(url: str, host: str) -> bool:
     low = [s.casefold() for s in segments]
     if not low or low[0] in _SKIP_FIRST:
         return False
-    if any(s in _EXCLUDE for s in low):
+    if any(_excluded_segment(s) for s in low):
         return False
     if any(key.casefold() in _PAGE_QUERY for key, _value in parse_qsl(parts.query)):
         return False

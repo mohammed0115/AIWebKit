@@ -158,8 +158,9 @@ hidden inside a menu is still `scan.hidden_instruction` (high).
 
 `document.article_links()` returns same-site URLs that look like one article: a numeric id
 of 3 or more digits (not a bare year), a `/20xx/` date plus a slug, or a hyphenated slug
-of at least 12 characters at depth 2 or more. `/category/`, `/tag/`, `/section/` and
-pagination (`/page/`, `?page=`) are left out, as are homepages and files. This is not
+of at least 12 characters at depth 2 or more, or a WordPress post id (`?p=206782`).
+`/category/`, `/tag/`, `/section/`, a suffixed section such as `/category-ar/`, and
+pagination (`/page/`, `?page=`) are left out, as are homepages, `?cat=` and files. This is not
 search. It only lists links the page already contains, so a research loop can follow a
 listing page (a homepage often extracts to almost no words).
 
