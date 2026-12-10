@@ -36,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-robots", action="store_true", help="do not check robots.txt (reported)")
     ap.add_argument("--text", action="store_true", help="include the full text and blocks")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Arabic text on any console
     try:
         page = fetch(
             a.url,

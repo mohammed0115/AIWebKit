@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from aiwebkit import capabilities
 
@@ -22,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--available", action="store_true", help="only capabilities usable now")
     ap.add_argument("--tools", choices=capabilities.TOOL_FORMATS, default=None)
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Arabic text on any console
     if a.tools:
         out = capabilities.export_tools(a.tools, available_only=a.available)
     else:

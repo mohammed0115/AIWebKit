@@ -29,6 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-results", type=int, default=10)
     ap.add_argument("--safe", choices=SAFE_LEVELS, default="moderate")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Arabic text on any console
     try:
         results = search(
             a.query, language=a.language, region=a.region, max_results=a.max_results, safe=a.safe

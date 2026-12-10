@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from aiwebkit import Budget, ResearchSession, SearxngProvider, WebClient, cite
 from aiwebkit.testing import LocalSite, Route, local_test_policy
@@ -40,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--bundle", action="store_true", help="print the research bundle JSON")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Arabic text on any console
     routes: dict[str, Route] = {
         "/news/grain": Route(ARTICLE.encode(), headers=HTML),
         "/market": Route(TRAP.encode(), headers=HTML),
