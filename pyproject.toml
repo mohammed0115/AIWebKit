@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiwebkit"
+version = "0.1.0a1"
+description = "Web reading for research agents: safe fetching, readable text (Arabic first), citations with provenance, source signals and hidden-instruction scanning."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+# No runtime dependency: the standard library does the work (W-002).
+dependencies = []
+
+[project.optional-dependencies]
+# Optional second extractor; never imported unless asked for (W-012).
+readability = ["trafilatura>=1.12"]
+dev = ["pytest>=8.3", "ruff>=0.8", "mypy>=1.13"]
+
+[tool.setuptools.packages.find]
+include = ["aiwebkit*"]
+
+[tool.setuptools.package-data]
+aiwebkit = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["live: fetches a real public page (opt-in with AIWEBKIT_LIVE_TESTS=1)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "PT"]
+ignore = ["RUF001", "RUF002", "RUF003", "SIM905"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["aiwebkit"]
+strict = true
+warn_unreachable = true
+
+[tool.ruff.lint.per-file-ignores]
+# Fixture pages and expected Arabic strings are long literals; compound asserts read best.
+"tests/**" = ["E501", "PT018"]
+"tools/demo_offline.py" = ["E501"]
