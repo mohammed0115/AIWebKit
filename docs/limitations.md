@@ -5,7 +5,8 @@ tags, ARIA roles, class/id words and paragraph text. It can keep a menu, drop a 
 or pick the wrong container on unusual layouts (reported as `extract.whole_body` when no
 container is found). Class-name heuristics are English-centred (`ad`, `sidebar`,
 `related` ...); Arabic class names are not recognised. An id `widget_<digits>` and a
-layout class `with-sidebar` / `has-sidebar` / `no-sidebar` are not chrome. The optional `readability` extra
+layout class `with-sidebar` / `has-sidebar` / `no-sidebar` /
+`layout-left-sidebar` / `layout-right-sidebar` are not chrome. The optional `readability` extra
 is a second opinion, not ground truth. Large pages take time: about 1.5 s for a page of
 40 000 elements on a laptop; parsing stops at 200 000 elements.
 
@@ -21,7 +22,8 @@ you get.
 L4. **Signals are not truth.** Domain type is a suffix heuristic, not the Public Suffix
 List and not a reputation score: `.gov.xx`, `.edu`, `.ac.xx`, `.org` and news words in
 the host are matched; many reputable sources are `other` or `commercial`, and a
-`gov`/`edu` page can be wrong, outdated or captured. Age needs a machine-readable date;
+`gov`/`edu` page can be wrong, outdated or captured. Age needs a machine-readable date
+or, failing that, an Arabic date in the opening text;
 a page without one is "undated", not new. Near-duplicate detection compares extracted
 text with MinHash (64 permutations, word 5-shingles, threshold 0.8): estimates vary by a
 few points, short texts are less reliable, and paraphrased copies are not detected.

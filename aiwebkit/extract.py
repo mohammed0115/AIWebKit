@@ -12,8 +12,8 @@ The built-in extractor uses only ``html.parser`` (heuristic, documented in
    whose id or class has a boilerplate word (ad, ads, advert, sponsor, promo, banner,
    cookie, newsletter, share, social, related, comment(s), breadcrumb(s), sidebar, menu,
    nav, footer, popup, modal, subscribe, widget). An id ``widget_<digits>`` is a content
-   slot, not chrome. A class ``with-sidebar`` / ``has-sidebar`` / ``no-sidebar`` is a
-   layout, not a sidebar;
+   slot, not chrome. A class ``with-sidebar`` / ``has-sidebar`` / ``no-sidebar`` /
+   ``layout-left-sidebar`` / ``layout-right-sidebar`` is a layout, not a sidebar;
 3. hidden elements (``hidden`` attribute, ``display:none``, ``visibility:hidden``,
    ``opacity:0``, a font size of 1 px or less, off-screen positions, clipping, text in the
    background colour, hidden-text class names, and classes hidden by a ``<style>`` rule)
@@ -560,7 +560,11 @@ def _hidden_rules(styles: list[str]) -> dict[str, str]:
 
 _SLOT_ID = re.compile(r"widget[_-]?\d+", re.I)
 #: ``page--with-sidebar`` names a layout, not the sidebar column itself.
-_LAYOUT_SIDEBAR = re.compile(r"(?:^|[\s_-])(?:with|has|no)[\s_-]*sidebar(?:$|[\s_-])", re.I)
+_LAYOUT_SIDEBAR = re.compile(
+    r"(?:^|[\s_-])(?:with|has|no)[\s_-]*sidebar(?:$|[\s_-])"
+    r"|(?:^|[\s_-])layout[\s_-](?:left|right)[\s_-]sidebar(?:$|[\s_-])",
+    re.I,
+)
 
 
 def _tokens(node: _Node) -> set[str]:
@@ -699,7 +703,13 @@ class _Analyzer:
         info.p_score = float(p_text)
         return info
 
-    def plain(self, node: _Node, include_hidden: bool = False) -> str:
+    def plain(
+        self,
+        node: _Node,
+        include_hidden: bool = False,
+        *,
+        count_invisible: bool = True,
+    ) -> str:
         parts: list[str] = []
 
         def walk(n: _Node) -> None:
@@ -714,7 +724,8 @@ class _Analyzer:
                     walk(child)
 
         walk(node)
-        return strip_invisible(_WS.sub(" ", "".join(parts)).strip(), self.invisible)
+        sink = self.invisible if count_invisible else Counter()
+        return strip_invisible(_WS.sub(" ", "".join(parts)).strip(), sink)
 
     def ok(self, node: _Node) -> bool:
         info = self.info.get(id(node))
@@ -913,6 +924,55 @@ def _plausible(dt: datetime) -> bool:
     return 1990 <= dt.year <= datetime.now(UTC).year + 1
 
 
+def _fold_ar(value: str) -> str:
+    return value.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ى", "ي")
+
+
+_AR_MONTHS = {
+    "يناير": 1,
+    "فبراير": 2,
+    "مارس": 3,
+    "ابريل": 4,
+    "مايو": 5,
+    "يونيو": 6,
+    "يوليو": 7,
+    "اغسطس": 8,
+    "سبتمبر": 9,
+    "اكتوبر": 10,
+    "نوفمبر": 11,
+    "ديسمبر": 12,
+    "كانون الثاني": 1,
+    "شباط": 2,
+    "اذار": 3,
+    "نيسان": 4,
+    "ايار": 5,
+    "حزيران": 6,
+    "تموز": 7,
+    "اب": 8,
+    "ايلول": 9,
+    "تشرين الاول": 10,
+    "تشرين الثاني": 11,
+    "كانون الاول": 12,
+}
+_AR_NAMES = "|".join(re.escape(name) for name in sorted(_AR_MONTHS, key=len, reverse=True))
+_AR_DATE = re.compile(rf"(\d{{1,2}})\s+({_AR_NAMES})\s+(\d{{4}})")
+
+
+def _arabic_date(text: str) -> str | None:
+    """The first Arabic calendar date in ``text``, as ``YYYY-MM-DD``."""
+    match = _AR_DATE.search(_fold_ar(text))
+    if match is None:
+        return None
+    try:
+        month = _AR_MONTHS[match.group(2)]
+        found = datetime(int(match.group(3)), month, int(match.group(1)))
+    except ValueError:
+        return None
+    if not _plausible(found):
+        return None
+    return found.date().isoformat()
+
+
 def _ld_objects(blocks: list[str]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
@@ -1029,6 +1089,10 @@ def _metadata(tree: _TreeBuilder, an: _Analyzer, body: _Node, base: str) -> _Met
     found = next(((s, d) for s, d in candidates if d), None)
     if found:
         m.date_source, m.published = found
+    else:
+        arabic = _arabic_date(an.plain(body, count_invisible=False)[:1500])
+        if arabic:
+            m.date_source, m.published = "arabic", arabic
     mods: list[str | None] = []
     if article is not None:
         mods.append(_parse_date(str(article.get("dateModified", ""))))

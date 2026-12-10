@@ -177,6 +177,39 @@ def test_a_suffixed_section_is_not_an_article_and_a_wordpress_id_is() -> None:
     assert looks_like_article("https://alsudaninews.com/?p=12", "alsudaninews.com") is False
 
 
+def test_a_layout_sidebar_class_keeps_the_article() -> None:
+    prose = " ".join(["خبر"] * 80)
+    html = f"""<!DOCTYPE html><html lang="ar"><body>
+    <div class="container layout-right-sidebar">
+      <article><p>{prose}</p></article>
+      <div class="sidebar"><p>جانب لا يُقرأ</p></div>
+    </div>
+    </body></html>"""
+    page = extract(_html_page("https://alsudaninews.com/?p=206828", html))
+    assert "خبر" in page.text
+    assert "جانب لا يُقرأ" not in page.text
+
+
+def test_an_arabic_date_is_read_when_no_machine_date_exists() -> None:
+    prose = " ".join(["خبر"] * 40)
+    html = f"""<!DOCTYPE html><html lang="ar"><body><article>
+    <p>10 ديسمبر 2026</p>
+    <p>{prose}</p>
+    </article></body></html>"""
+    page = extract(_html_page("https://news.example.sd/ar/story-with-an-arabic-date", html))
+    assert page.published == "2026-12-10"
+    assert page.date_source == "arabic"
+
+
+def test_a_machine_date_wins_over_an_arabic_one() -> None:
+    html = """<!DOCTYPE html><html><head>
+    <meta property="article:published_time" content="2026-12-09T08:00:00Z">
+    </head><body><article><p>10 ديسمبر 2026</p><p>نص</p></article></body></html>"""
+    page = extract(_html_page("https://news.example.sd/ar/story-with-both-dates", html))
+    assert page.published == "2026-12-09T08:00:00Z"
+    assert page.date_source == "meta:article:published_time"
+
+
 def test_a_dated_article_url_with_no_body_is_not_a_listing() -> None:
     link = " ".join(["عنوان"] * 40)
     items = "\n".join(f'<li><a href="/politics/na/{2271100 + n}">{link}</a></li>' for n in range(6))

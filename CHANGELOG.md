@@ -6,6 +6,10 @@
 
 - A section path such as `/category-ar/` is not an article link. A WordPress post id
   (`?p=206782`) is. `?cat=` stays a section.
+- A class `layout-left-sidebar` or `layout-right-sidebar` is a page layout, so the
+  article inside it is kept. A real `sidebar` class is still left out.
+- When a page has no machine-readable date, the first Arabic date in the opening text
+  is used. A meta or JSON-LD date still wins.
 
 ## Unreleased — branch `kits/w3-article-fixes`
 
