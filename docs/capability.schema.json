@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "aiwebkit.capability/1",
+  "type": "object",
+  "required": [
+    "schema",
+    "id",
+    "engine",
+    "function",
+    "summary",
+    "inputs",
+    "parameters",
+    "hidden_parameters",
+    "outputs",
+    "limits",
+    "codes",
+    "errors",
+    "side_effects",
+    "gated",
+    "gate_reason",
+    "gate_scope",
+    "privacy",
+    "preconditions",
+    "example",
+    "extra",
+    "available",
+    "certification"
+  ],
+  "properties": {
+    "schema": {
+      "const": "aiwebkit.capability/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^web(\\.[a-z_]+)+$"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "function": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "object",
+      "required": [
+        "type",
+        "properties",
+        "required"
+      ]
+    },
+    "parameters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "description",
+          "step_type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "value",
+              "step"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "step_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "hidden_parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": [
+        "type",
+        "schema",
+        "schema_version"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "schema": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "codes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "side_effects": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "network",
+          "session_state",
+          "none"
+        ]
+      }
+    },
+    "gated": {
+      "type": "boolean"
+    },
+    "gate_reason": {
+      "type": "string"
+    },
+    "gate_scope": {
+      "enum": [
+        "call",
+        "plan",
+        null
+      ]
+    },
+    "privacy": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "preconditions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "example": {
+      "type": "object"
+    },
+    "extra": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "available": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "certification": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}
