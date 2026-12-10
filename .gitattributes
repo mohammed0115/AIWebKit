@@ -1,0 +1,2 @@
+# Fixture pages are compared byte for byte on every OS.
+tests/fixtures/** -text

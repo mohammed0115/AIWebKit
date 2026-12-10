@@ -4,6 +4,7 @@ deterministic). Signals are not verdicts."""
 from __future__ import annotations
 
 import dataclasses
+import os
 import subprocess
 import sys
 
@@ -93,12 +94,14 @@ def test_minhash_is_deterministic_and_finds_near_copies() -> None:
 def test_minhash_is_the_same_in_another_process() -> None:
     text = extract(AR).text
     code = "import sys; from aiwebkit import minhash; print(minhash(sys.stdin.read()).values[:5])"
+    env = {**os.environ, "PYTHONHASHSEED": "123", "PYTHONIOENCODING": "utf-8"}
     out = subprocess.run(
         [sys.executable, "-c", code],
         input=text,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        env=env,
         check=True,
-        env={"PYTHONHASHSEED": "123", "PYTHONIOENCODING": "utf-8", "PATH": ""},
     )
     assert out.stdout.strip() == str(minhash(text).values[:5])
