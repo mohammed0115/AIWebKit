@@ -68,6 +68,7 @@ _NETWORK_ERRORS = (
     "fetch.connect_failed",
     "fetch.timeout",
     "fetch.protocol_error",
+    "fetch.redirect_loop",
     "fetch.too_many_redirects",
     "fetch.robots_disallowed",
     "fetch.http_status",

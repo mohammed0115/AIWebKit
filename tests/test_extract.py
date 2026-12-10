@@ -114,6 +114,69 @@ def test_page_kind_article_listing_and_links() -> None:
     assert menu.page_kind == "article"
 
 
+def _html_page(url: str, html: str) -> FetchedPage:
+    return FetchedPage(
+        url,
+        url,
+        200,
+        "text/html",
+        "utf-8",
+        "header",
+        "utf-8",
+        html,
+        len(html.encode()),
+        "b" * 64,
+        False,
+        "2026-12-10T00:00:00Z",
+    )
+
+
+def test_section_and_pagination_links_are_not_articles() -> None:
+    headline = " ".join(["تطور"] * 8)
+    html = f"""<!DOCTYPE html><html lang="ar" dir="rtl"><body><main>
+    <a href="/article/322176">خبر برقم</a>
+    <a href="/ar/border-talks-resume-in-the-east">{headline}</a>
+    <a href="/news/2026/harvest-report-kassala">حصاد</a>
+    <a href="/article/تصنيف/east-sudan">تصنيف</a>
+    <a href="/category/politics-desk">فئة</a>
+    <a href="/section/economy-today">قسم</a>
+    <a href="/tag/borders">وسم</a>
+    <a href="/ar/page/2">التالي</a>
+    <a href="/ar/border-talks-resume-in-the-east?page=2">صفحة</a>
+    <a href="/news/sudan">قسم أخبار</a>
+    <a href="/ar/gold">قصير</a>
+    <p>{headline}</p>
+    </main></body></html>"""
+    links = extract(_html_page("https://news.example.sd/ar", html)).article_links()
+    assert "https://news.example.sd/article/322176" in links
+    assert "https://news.example.sd/ar/border-talks-resume-in-the-east" in links
+    assert "https://news.example.sd/news/2026/harvest-report-kassala" in links
+    blocked = (
+        "/تصنيف/",
+        "/category/",
+        "/section/",
+        "/tag/",
+        "/page/",
+        "page=2",
+        "/ar/gold",
+        "/news/sudan",
+    )
+    assert all(part not in url for url in links for part in blocked)
+
+
+def test_a_front_page_of_headlines_is_a_listing() -> None:
+    blob = " ".join(["تطور"] * 80)
+    items = "\n".join(f'<li><a href="/article/{322100 + n}">{blob}</a></li>' for n in range(6))
+    front = f"<!DOCTYPE html><html><body><ul>{items}</ul></body></html>"
+    page = extract(_html_page("https://news.example.sd/", front))
+    assert page.word_count >= 120
+    assert page.page_kind == "listing"
+    prose = (
+        f"<!DOCTYPE html><html><body><article><p>{blob} {blob} {blob}</p></article></body></html>"
+    )
+    assert extract(_html_page("https://news.example.sd/article/1", prose)).page_kind == "article"
+
+
 def test_plain_text_page() -> None:
     d = extract(page_of("plain.txt", "https://x.example.org/b.txt", "text/plain"))
     assert d.extractor == "plain_text"

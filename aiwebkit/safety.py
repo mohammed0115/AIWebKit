@@ -8,8 +8,12 @@ metadata), ``http://localhost:8080/admin`` or a printer on the office network. T
   passwords in the URL are refused; the port must be in ``allowed_ports`` (80 and 443 by
   default); a host written as a number in any non-canonical form (``2130706433``,
   ``0x7f.1``, ``127.1``, ``0177.0.0.1``) is refused outright; a canonical IP literal is
-  refused unless ``allow_ip_literals`` is on. International domain names are converted to
-  their ASCII form (IDNA) first.
+  refused unless ``allow_ip_literals`` is on. Spaces and control characters are refused
+  before any encoding. The path and query are percent-encoded (UTF-8, RFC 3986 / 3987)
+  with ``%`` left as-is so an existing ``%XX`` is not encoded twice; international domain
+  names are converted to ASCII (IDNA). The host and port are checked again on that
+  encoded form, so the request line is ASCII and encoding cannot change the host that
+  was allowed.
 * ``check_address``: every address a host resolves to must be public (``is_global``)
   and not multicast. Private, loopback, link-local, carrier-grade NAT, reserved,
   unspecified and documentation ranges are refused, including IPv4 addresses hidden in
@@ -30,7 +34,7 @@ import re
 import socket
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from urllib.parse import SplitResult, urlsplit, urlunsplit
+from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 
 from .errors import BlockedAddressError, PortNotAllowedError, ResolveError, URLRejectedError
 
@@ -52,6 +56,17 @@ _CANONICAL_V4 = re.compile(
 )
 _HOST_CHARS = re.compile(r"^[a-z0-9.-]+$")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+#: RFC 3986 path characters left as-is. ``%`` stays so an already-encoded URL is not
+#: encoded twice. Everything else, including non-ASCII, becomes UTF-8 percent-encoding.
+_PATH_SAFE = "/%:@!$&'()*+,;=-._~"
+_QUERY_SAFE = _PATH_SAFE + "?"
+
+
+def _percent(text: str, safe: str) -> str:
+    try:
+        return quote(text, safe=safe, encoding="utf-8", errors="strict")
+    except UnicodeError:
+        raise URLRejectedError("the URL path could not be encoded") from None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,11 +157,30 @@ def check_url(
         raise PortNotAllowedError(
             f"port {port} is not in the allowed ports {sorted(allowed_ports)}", host=host
         )
-    path = parts.path or "/"
-    path_query = path + (f"?{parts.query}" if parts.query else "")
+    path = _percent(parts.path or "/", _PATH_SAFE)
+    if not path.startswith("/"):
+        path = "/" + path
+    query = _percent(parts.query, _QUERY_SAFE) if parts.query else ""
+    path_query = path + (f"?{query}" if query else "")
+    if not path_query.isascii():
+        raise URLRejectedError("the URL path could not be encoded as ASCII")
     netloc_host = f"[{host}]" if ":" in host else host
     netloc = netloc_host if port_value is None else f"{netloc_host}:{port}"
-    clean = urlunsplit((scheme, netloc, path, parts.query, ""))
+    clean = urlunsplit((scheme, netloc, path, query, ""))
+    try:
+        again = urlsplit(clean)
+        again_port = again.port
+    except ValueError:
+        raise URLRejectedError("the encoded URL cannot be parsed") from None
+    again_host = _ascii_host(again.hostname or "")
+    if (
+        again.scheme != scheme
+        or again_host != host
+        or again_port != port_value
+        or again.username is not None
+        or again.password is not None
+    ):
+        raise URLRejectedError("the encoded URL does not keep the host that was checked")
     return SafeTarget(clean, scheme, host, port, path_query, ip)
 
 

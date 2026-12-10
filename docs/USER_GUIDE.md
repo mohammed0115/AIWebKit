@@ -63,7 +63,8 @@ x-robots-tag) and `notes`.
 | `fetch.connect_failed` | Refused, reset, TLS failure |
 | `fetch.timeout` | Connect, read or total time limit |
 | `fetch.protocol_error` | Invalid HTTP, redirect without Location, unsupported or corrupt compression |
-| `fetch.too_many_redirects` | More than `max_redirects` |
+| `fetch.redirect_loop` | The chain returned to a URL already requested. Cookies are not stored, so a consent redirect cannot be completed |
+| `fetch.too_many_redirects` | More than `max_redirects` distinct redirects |
 | `fetch.robots_disallowed` | robots.txt forbids the URL, or the file cannot be read (5xx/unreachable, RFC 9309) |
 | `fetch.http_status` | 4xx or 5xx (`status` attribute) |
 | `fetch.unsupported_content_type` | PDF, images, binaries ... (`content_type` attribute) |
@@ -144,18 +145,20 @@ hidden inside a menu is still `scan.hidden_instruction` (high).
 
 `document.page_kind` is `article`, `listing` or `other` (a heuristic):
 
+- `listing`: at least 4 article-like same-site links and at least half of the raw block
+  text is anchor text, counted before short link blocks are dropped (a front page of
+  long headlines), or fewer than 80 words and at least 4 such links;
 - `article`: at least 120 words, or a declared article type (JSON-LD Article, NewsArticle,
   Report, BlogPosting, or `og:type` article/news) with at least 40 words, or at least 80
   words and fewer than 8 article-like same-site links;
-- `listing`: fewer than 80 words and at least 4 same-site URLs that look like articles
-  (a homepage or a section page that is mostly links);
 - `other`: everything else.
 
-`document.article_links()` returns those same-site URLs: path contains `article`, `/news/`,
-or `/20xx/`, or the last segment is a hyphenated slug of 8+ characters or 16+ non-digit
-characters. Homepages, tag/category/author/search paths and files are left out. This is
-not search. It only lists links the page already contains, so a research loop can follow
-a listing page (a homepage often extracts to almost no words).
+`document.article_links()` returns same-site URLs that look like one article: a numeric id
+of 3 or more digits (not a bare year), a `/20xx/` date plus a slug, or a hyphenated slug
+of at least 12 characters at depth 2 or more. `/category/`, `/tag/`, `/section/` and
+pagination (`/page/`, `?page=`) are left out, as are homepages and files. This is not
+search. It only lists links the page already contains, so a research loop can follow a
+listing page (a homepage often extracts to almost no words).
 
 ## 5. Source signals: `source_signals(document, others=(), scan=None, now=None, old_after_days=730)`
 

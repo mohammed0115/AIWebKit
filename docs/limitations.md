@@ -25,11 +25,19 @@ a page without one is "undated", not new. Near-duplicate detection compares extr
 text with MinHash (64 permutations, word 5-shingles, threshold 0.8): estimates vary by a
 few points, short texts are less reliable, and paraphrased copies are not detected.
 
-L1b. **`page_kind` and `article_links()` are heuristics.** A long article is `article`, a
-thin page with several same-site article URLs is `listing`, and the rest is `other`.
-`article_links()` keeps same-site paths that look like articles (a slug, `/article/`,
-`/news/`, a year). It misses articles whose URLs are short ids, and it can keep a long
-section URL. It is not search.
+L1b. **`page_kind` and `article_links()` are heuristics.** A page whose raw blocks are
+mostly anchors (measured before short link blocks are dropped), and a thin page with
+several article URLs, is `listing`. A long page of prose is `article`. A declared
+article type with a low link ratio stays `article`. `article_links()` keeps a numeric id,
+a date plus a slug, or a
+hyphenated slug of 12+ characters at depth 2+. It skips `/category/`, `/tag/`,
+`/section/` and pagination. It still misses articles whose URLs are a single short word.
+It is not search.
+
+L3b. **No cookies.** A redirect that returns to a URL already requested is
+`fetch.redirect_loop`. A consent wall that only stops once a cookie is stored is not
+completed in v0. A TLS connection sends `Host` without `:443`; sending the port made
+some sites redirect to their own canonical URL forever.
 
 L5. **The scan is a heuristic.** Pattern lists in English and Arabic catch common phrasing;
 other languages, paraphrases, images, encoded text and instructions split over elements

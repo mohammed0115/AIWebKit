@@ -23,14 +23,17 @@ The built-in extractor uses only ``html.parser`` (heuristic, documented in
    ``Block``s; short blocks made mostly of links are dropped as menus;
 6. invisible and direction-control characters are removed and counted; the text keeps
    its logical (reading) order, so Arabic and mixed text stay correct;
-7. ``page_kind`` is a heuristic, not a promise: ``article`` when the page has at least
-   120 words, or a declared article type (JSON-LD Article/NewsArticle/Report/BlogPosting,
-   or ``og:type`` article/news) and at least 40 words, or at least 80 words and fewer
-   than 8 article-like same-site links; ``listing`` when there are fewer than 80 words
-   and at least 4 same-site URLs that look like articles; ``other`` otherwise.
-   ``article_links()`` returns those same-site URLs (a slug, ``/article/``, ``/news/``
-   or a year in the path; not the homepage, a tag/category/author/search page, or a
-   file). It is a list of links already on the page, not a search.
+7. ``page_kind`` is a heuristic, not a promise: ``listing`` when at least 4 article-like
+   same-site links and at least half the raw block text is anchor text, measured before
+   short link blocks are dropped (a front page of long headlines), or when there are
+   fewer than 80 words and at least 4 such links; ``article`` when
+   the page has at least 120 words, or a declared article type (JSON-LD
+   Article/NewsArticle/Report/BlogPosting, or ``og:type`` article/news) and at least 40
+   words, or at least 80 words and fewer than 8 article-like links; ``other`` otherwise.
+   ``article_links()`` returns same-site URLs that look like one article: a numeric id,
+   a date plus a slug, or a hyphenated slug of at least 12 characters at depth 2 or
+   more. ``/category/``, ``/tag/``, ``/section/`` and pagination are left out. It is a
+   list of links already on the page, not a search.
 
 Dates (``published``, ``modified``) come from JSON-LD, Open Graph / article meta tags,
 other date meta tags, ``itemprop`` and ``<time datetime>``, in that order, with the
@@ -50,7 +53,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 from .errors import InvalidParameterError
 from .fetch import FetchedPage
@@ -1113,16 +1116,59 @@ _FILE_EXT = frozenset(
     }
 )
 _HOME = frozenset({"", "/", "/ar", "/en", "/index.html", "/index.php", "/home"})
+#: Path segments that are a section, a tag or a page of links, in any position.
+_EXCLUDE = frozenset(
+    {
+        "category",
+        "categories",
+        "tag",
+        "tags",
+        "section",
+        "sections",
+        "topic",
+        "topics",
+        "author",
+        "authors",
+        "search",
+        "page",
+        "pages",
+        "paged",
+        "login",
+        "signin",
+        "signup",
+        "feed",
+        "rss",
+        "comment",
+        "comments",
+        "user",
+        "users",
+        "account",
+        "wp-admin",
+        "wp-json",
+        "تصنيف",
+        "قسم",
+        "اقسام",
+        "أقسام",
+        "وسم",
+        "وسوم",
+        "صفحة",
+    }
+)
+_PAGE_QUERY = frozenset({"page", "paged", "page_id"})
+#: A hyphenated last segment must be at least this long, and not the only segment.
+_MIN_SLUG = 12
+#: Kept text that is at least this fraction of anchor text, with several article links,
+#: is a front page of headlines rather than an article.
+_LINK_DENSITY = 0.5
 
 
 def looks_like_article(url: str, host: str) -> bool:
     """A same-site URL that is probably one article, not a section, a file or the homepage.
 
     Documented heuristic (docs/USER_GUIDE.md): the host matches ``host`` (already without
-    ``www.``), the path is not a homepage or a tag/category/author/search path, the last
-    segment is not a bare year, and the path contains ``article``, ``/news/``, a ``/20xx/``
-    segment, a hyphenated slug of 8+ characters, or a last segment of 16+ non-digit
-    characters.
+    ``www.``). A numeric id (3+ digits, not a bare year), a ``/20xx/`` date plus a slug,
+    or a hyphenated slug of at least 12 characters at depth 2 or more. Paths with
+    ``category``, ``tag``, ``section`` or a pagination query are excluded.
     """
     parts = urlsplit(url)
     link_host = (parts.hostname or "").lower().removeprefix("www.")
@@ -1131,24 +1177,30 @@ def looks_like_article(url: str, host: str) -> bool:
     path = parts.path or "/"
     if path.rstrip("/").lower() in _HOME or path == "/":
         return False
-    low = path.lower()
-    name = low.rsplit("/", 1)[-1]
+    name = path.lower().rsplit("/", 1)[-1]
     suffix = "." + name.rsplit(".", 1)[-1] if "." in name else ""
     if suffix in _FILE_EXT:
         return False
-    segments = [s for s in path.split("/") if s]
-    if not segments or segments[0].lower() in _SKIP_FIRST:
+    segments = [unquote(s) for s in path.split("/") if s]
+    low = [s.casefold() for s in segments]
+    if not low or low[0] in _SKIP_FIRST:
         return False
-    if any(s.lower() in {"feed", "rss", "wp-json", "wp-admin"} for s in segments):
+    if any(s in _EXCLUDE for s in low):
         return False
-    last = segments[-1]
+    if any(key.casefold() in _PAGE_QUERY for key, _value in parse_qsl(parts.query)):
+        return False
+    last = low[-1]
     if re.fullmatch(r"20\d{2}", last) or re.fullmatch(r"page-?\d+", last, re.I):
         return False
-    if "article" in low or "/news/" in f"/{low.strip('/')}/" or re.search(r"/20\d{2}/", low):
+    # A numeric id is the last segment (``/article/322176``), not a year and not a
+    # directory that merely contains digits.
+    if re.fullmatch(r"\d{3,}", last):
         return True
-    if "-" in last and len(last) >= 8:
+    slug = "-" in last and len(last) >= _MIN_SLUG
+    dated = any(re.fullmatch(r"20\d{2}", s) for s in low[:-1])
+    if dated and (slug or (len(last) >= 8 and not last.isdigit())):
         return True
-    return len(last) >= 16 and not last.isdigit()
+    return len(low) >= 2 and slug
 
 
 def classify_page(
@@ -1157,11 +1209,14 @@ def classify_page(
     structured_types: tuple[str, ...],
     og_type: str | None,
     article_urls: Sequence[str],
+    link_density: float = 0.0,
 ) -> str:
     """``article``, ``listing`` or ``other``. The rules are in the module docstring."""
     kinds = {t.lower() for t in structured_types}
     typed = bool(kinds & _ARTICLE_TYPES) or (og_type or "").lower() in {"article", "news"}
     n = len(article_urls)
+    if n >= 4 and link_density >= _LINK_DENSITY:
+        return "listing"
     if word_count >= 120 or (typed and word_count >= 40):
         return "article"
     if word_count >= 80 and n < 8:
@@ -1171,6 +1226,22 @@ def classify_page(
     if word_count >= 80:
         return "article"
     return "other"
+
+
+def _link_density(raw_blocks: list[tuple[str, str, int, int, int]]) -> float:
+    """Share of raw block text that came from anchors, before short link menus are dropped.
+
+    Long headlines stay in the word count. Measuring after that drop would hide a front
+    page whose links are each 200 characters or more.
+    """
+    chars = 0
+    links = 0
+    for _kind, _text, _level, nchars, link_chars in raw_blocks:
+        chars += nchars
+        links += min(link_chars, nchars)
+    if chars <= 0:
+        return 0.0
+    return links / chars
 
 
 def _collect_site_links(
@@ -1217,6 +1288,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
     """
     options = options or ExtractOptions()
     notes: list[Note] = []
+    link_density = 0.0
     final_host = (urlsplit(page.final_url).hostname or "").lower().removeprefix("www.")
     invisible: Counter[str] = Counter()
     site_links: tuple[Link, ...] = ()
@@ -1280,6 +1352,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         attrs = tuple(an.attr_texts)
         scripts = tree.scripts
         site_links = _collect_site_links(an, tree.root, base, final_host, options.max_links)
+        link_density = _link_density(walker.blocks)
         if hidden:
             notes.append(Note("extract.hidden_removed", {"count": len(hidden)}))
     words = word_count(text)
@@ -1304,6 +1377,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         structured_types=tuple(meta.types),
         og_type=meta.og_type,
         article_urls=article_urls,
+        link_density=link_density,
     )
     return Document(
         url=page.url,

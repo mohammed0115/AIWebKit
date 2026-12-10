@@ -26,6 +26,7 @@ __all__ = [
     "InvalidParameterError",
     "PortNotAllowedError",
     "ProtocolError",
+    "RedirectLoopError",
     "ResolveError",
     "ResourceLimitError",
     "RobotsDisallowedError",
@@ -117,9 +118,19 @@ class ProtocolError(FetchError):
 
 
 class TooManyRedirectsError(FetchError):
-    """More redirects than ``FetchLimits.max_redirects``."""
+    """More redirects than ``FetchLimits.max_redirects``, without a repeated URL."""
 
     code: ClassVar[str] = "fetch.too_many_redirects"
+
+
+class RedirectLoopError(FetchError):
+    """The redirect chain returned to a URL already requested.
+
+    v0 stores no cookies. A consent page that redirects until a cookie is set ends here;
+    following more hops would not finish it, and cookie handling is not added.
+    """
+
+    code: ClassVar[str] = "fetch.redirect_loop"
 
 
 class RobotsDisallowedError(FetchError):
@@ -202,6 +213,7 @@ ERROR_CODES: dict[str, type[AIWebKitError]] = {
         ConnectError,
         FetchTimeoutError,
         ProtocolError,
+        RedirectLoopError,
         TooManyRedirectsError,
         RobotsDisallowedError,
         HTTPStatusError,

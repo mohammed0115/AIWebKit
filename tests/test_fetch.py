@@ -15,6 +15,7 @@ from aiwebkit.errors import (
     HTTPStatusError,
     InvalidParameterError,
     ProtocolError,
+    RedirectLoopError,
     RobotsDisallowedError,
     TooManyRedirectsError,
     UnsupportedContentTypeError,
@@ -71,7 +72,7 @@ def test_redirect_chain_is_followed_and_recorded(
         ("/to-metadata", BlockedAddressError),
         ("/to-trick", URLRejectedError),
         ("/to-ftp", URLRejectedError),
-        ("/loop", TooManyRedirectsError),
+        ("/loop", RedirectLoopError),
         ("/no-location", ProtocolError),
     ],
 )
@@ -80,6 +81,57 @@ def test_redirects_are_checked_again(
 ) -> None:
     with pytest.raises(error):
         client.fetch(site.url(path), policy=policy)
+
+
+def test_a_redirect_cycle_is_not_a_longer_chain(
+    site: LocalSite, policy: FetchPolicy, client: WebClient
+) -> None:
+    site.routes["/bounce-a"] = Route(status=302, headers={"Location": "/bounce-b"})
+    site.routes["/bounce-b"] = Route(status=302, headers={"Location": "/bounce-a"})
+    with pytest.raises(RedirectLoopError) as error:
+        client.fetch(site.url("/bounce-a"), policy=policy)
+    assert error.value.code == "fetch.redirect_loop"
+    sent = [headers for path, headers in site.requests if path.startswith("/bounce")]
+    assert sent and all("cookie" not in headers for headers in sent)
+
+
+def test_https_host_header_omits_the_default_port() -> None:
+    import ssl
+    from ipaddress import ip_address
+
+    from aiwebkit.fetch import _PinnedConnection
+    from aiwebkit.safety import check_url
+
+    target = check_url("https://example.com/news")
+    conn = _PinnedConnection(
+        target, ip_address("93.184.216.34"), FetchLimits(), ssl.create_default_context()
+    )
+    assert conn.default_port == 443
+    conn.putrequest("GET", target.path_query)
+    blob = b"".join(conn._buffer).decode("ascii")
+    assert "Host: example.com" in blob
+    assert "Host: example.com:443" not in blob
+    assert ":443" not in blob
+    plain = check_url("http://example.com/news")
+    http = _PinnedConnection(plain, ip_address("93.184.216.34"), FetchLimits(), None)
+    assert http.default_port == 80
+
+
+def test_arabic_path_is_percent_encoded_once(
+    site: LocalSite, policy: FetchPolicy, client: WebClient
+) -> None:
+    from urllib.parse import quote
+
+    raw = "/ar/" + "نشرة-اليوم"
+    encoded = quote(raw, safe="/")
+    body = "نشرة".encode()
+    site.routes[encoded] = Route(body, 200, {"Content-Type": "text/html; charset=utf-8"})
+    page = client.fetch(site.url(raw), policy=policy)
+    assert page.status == 200 and "نشرة" in page.text
+    assert site.requests[-1][0] == encoded
+    again = client.fetch(site.url(encoded), policy=policy)
+    assert again.status == 200
+    assert site.requests[-1][0] == encoded
 
 
 def test_max_redirects(site: LocalSite, policy: FetchPolicy, client: WebClient) -> None:

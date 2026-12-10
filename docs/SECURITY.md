@@ -12,8 +12,10 @@ For the first URL and again for **every redirect**:
 1. **Scheme:** `http` and `https` only (`file:`, `ftp:`, `gopher:`, `data:`,
    `javascript:` ... refused). `allow_http=False` refuses plain http.
 2. **No credentials:** `user:pass@host` refused.
-3. **Host form:** international names converted to ASCII (IDNA); a host written as a
-   number in any non-canonical form (`2130706433`, `0x7f.1`, `127.1`, `0177.0.0.1`,
+3. **Host form:** international names converted to ASCII (IDNA); path and query
+   percent-encoded as UTF-8 (RFC 3986/3987) and the host checked again on that form; a
+   host written as a number in any non-canonical form (`2130706433`, `0x7f.1`, `127.1`,
+   `0177.0.0.1`,
    `127.000.000.001`) refused; a canonical IP literal refused unless
    `allow_ip_literals=True`; IPv6 zone ids refused; characters a domain cannot have
    refused.

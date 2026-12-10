@@ -43,6 +43,19 @@ def test_rejected_urls(url: str) -> None:
         check_url(url, allow_ip_literals=True)
 
 
+def test_arabic_path_is_encoded_and_the_host_is_checked_again() -> None:
+    target = check_url("https://مثال.example/نشرة?q=حدود")
+    assert target.url.isascii() and target.path_query.isascii()
+    assert target.host.startswith("xn--")
+    assert "نشرة" not in target.path_query and "%" in target.path_query
+    assert "حدود" not in target.path_query
+    again = check_url(target.url)
+    assert again.host == target.host and again.path_query == target.path_query
+    once = check_url("https://example.com/ar/%D9%86%D8%B4%D8%B1%D8%A9")
+    assert "%25" not in once.path_query
+    assert once.path_query == "/ar/%D9%86%D8%B4%D8%B1%D8%A9"
+
+
 def test_ip_literals_need_the_policy() -> None:
     with pytest.raises(URLRejectedError, match="IP address"):
         check_url("http://93.184.215.14/")

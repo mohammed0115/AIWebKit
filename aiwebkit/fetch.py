@@ -14,7 +14,9 @@ What happens, in order, for the URL and again for every redirect:
 5. one GET with the library's User-Agent, ``Accept-Encoding: gzip, deflate`` and, when the
    cache holds the page, ``If-None-Match`` / ``If-Modified-Since``;
 6. redirects (301, 302, 303, 307, 308) go back to step 1, at most
-   ``FetchLimits.max_redirects`` times;
+   ``FetchLimits.max_redirects`` times; a hop that repeats a URL already
+   requested raises ``RedirectLoopError`` instead. An https connection uses
+   port 443 as its default so the Host header omits ``:443``;
 7. an error status (4xx, 5xx) raises ``HTTPStatusError``; a content type outside
    ``FetchPolicy.allowed_content_types`` raises ``UnsupportedContentTypeError`` before
    the body is read;
@@ -55,6 +57,7 @@ from .errors import (
     HTTPStatusError,
     InvalidParameterError,
     ProtocolError,
+    RedirectLoopError,
     RobotsDisallowedError,
     TooManyRedirectsError,
     UnsupportedContentTypeError,
@@ -291,6 +294,12 @@ class _PinnedConnection(http.client.HTTPConnection):
         tls: ssl.SSLContext | None,
     ) -> None:
         super().__init__(target.host, target.port, timeout=limits.read_timeout_s)
+        if tls is not None:
+            # This class is an HTTPConnection, whose default port is 80. Leaving
+            # that in place sends ``Host: name:443``. A site whose canonical URL
+            # has no port then answers 301 to that URL, and the next request
+            # sends ``:443`` again.
+            self.default_port = 443
         self._address = str(address)
         self._connect_timeout = limits.connect_timeout_s
         self._read_timeout = limits.read_timeout_s
@@ -577,6 +586,7 @@ class WebClient:
         notes: list[Note] = []
         robots_state = "not_checked"
         first: SafeTarget | None = None
+        seen: set[str] = set()
         for _hop in range(limits.max_redirects + 1):
             target = check_url(
                 current,
@@ -584,6 +594,12 @@ class WebClient:
                 allow_http=policy.allow_http,
                 allow_ip_literals=policy.allow_ip_literals,
             )
+            if target.url in seen:
+                raise RedirectLoopError(
+                    f"{target.host!r} sent the fetch back to a URL already requested",
+                    host=target.host,
+                )
+            seen.add(target.url)
             first = first or target
             if trusted_endpoint:
                 addresses = resolve_trusted(target)

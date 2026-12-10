@@ -7,7 +7,13 @@
 - Hidden navigation, menus and template blocks are `scan.hidden_chrome` at severity
   `info` and do not raise the scan risk. Instruction-like hidden text is still high.
 - `Document.page_kind` (`article`, `listing`, `other`) and `article_links()` for
-  same-site article URLs already on the page.
+  same-site article URLs already on the page. Link density makes a front page of
+  headlines a `listing`. `article_links()` requires an id, a date or a slug, and skips
+  category, tag, section and pagination URLs.
+- Non-ASCII paths and queries are percent-encoded before the request, and the SSRF
+  guard is applied to that form.
+- `fetch.redirect_loop` when a redirect returns to a URL already requested. Cookies are
+  still not stored. A TLS connection no longer sends `Host: name:443`.
 
 ### Added
 
