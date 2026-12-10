@@ -19,6 +19,9 @@ Checks (each finding has a code, a severity, where it was found and a short exce
 * ``scan.hidden_text`` / ``scan.hidden_instruction``: text a visitor cannot see (CSS
   ``display:none``, ``visibility:hidden``, tiny fonts, off-screen, same colour as the
   background, hidden classes); instruction-like hidden text is high severity;
+  hidden navigation, menus and template blocks are ``scan.hidden_chrome`` at severity
+  ``info`` and do not raise the risk (a news site's CSS-hidden menu is not an attack);
+  other hidden text of 20 letters or more stays ``scan.hidden_text`` (low);
 * ``scan.attribute_stuffing``: alt/title/aria text that is very long or instruction-like;
 * ``scan.invisible_unicode``: zero-width, direction-control and Unicode tag characters.
 
@@ -115,6 +118,7 @@ _SEVERITY = {
     "scan.exfiltration_like": "high",
     "scan.hidden_instruction": "high",
     "scan.hidden_text": "low",
+    "scan.hidden_chrome": "info",
     "scan.attribute_stuffing": "medium",
     "scan.invisible_unicode": "low",
 }
@@ -171,7 +175,7 @@ class ScanReport:
         for code, count in self.counts().items():
             first = next(f for f in self.findings if f.code == code)
             values: dict[str, Any] = {"count": count, "example": first.excerpt[:80]}
-            if code == "scan.hidden_text":
+            if code in ("scan.hidden_text", "scan.hidden_chrome"):
                 reasons = sorted({f.detail for f in self.findings if f.code == code})
                 values["reasons"] = ", ".join(reasons)
             if code == "scan.invisible_unicode":
@@ -215,6 +219,22 @@ def scan_text(text: str) -> list[tuple[str, int, int]]:
     return out
 
 
+_CHROME_TAGS = frozenset({"nav", "ul", "ol", "li", "header", "footer"})
+_SENTENCE_END = re.compile(r"[.!?؟]")
+
+
+def _hidden_chrome(fragment: Any) -> bool:
+    """Navigation, a menu or a template: flagged, but not a risk by itself.
+
+    Structural (``chrome`` set at extraction, or a list/nav tag with no sentence) rather
+    than "any short string", so a hidden paragraph of prose still counts as hidden text.
+    """
+    if getattr(fragment, "chrome", False):
+        return True
+    tag = getattr(fragment, "tag", "")
+    return tag in _CHROME_TAGS and _SENTENCE_END.search(fragment.text) is None
+
+
 def _excerpt(text: str, start: int, end: int) -> str:
     s = max(0, start - 40)
     e = min(len(text), max(end, start + 120))
@@ -240,6 +260,7 @@ def scan_untrusted(document: Document) -> ScanReport:
             )
     for fragment in document.hidden:
         matches = scan_text(fragment.text)
+        letters = sum(c.isalpha() for c in fragment.text)
         if matches:
             code, s, e = matches[0]
             findings.append(
@@ -251,7 +272,17 @@ def scan_untrusted(document: Document) -> ScanReport:
                     detail=f"{fragment.reason}; {code}",
                 )
             )
-        elif sum(c.isalpha() for c in fragment.text) >= 20:
+        elif _hidden_chrome(fragment) and letters >= 12:
+            findings.append(
+                ScanFinding(
+                    "scan.hidden_chrome",
+                    "info",
+                    "hidden",
+                    fragment.text[:160],
+                    detail=fragment.reason,
+                )
+            )
+        elif letters >= 20:
             findings.append(
                 ScanFinding(
                     "scan.hidden_text", "low", "hidden", fragment.text[:160], detail=fragment.reason
@@ -287,6 +318,9 @@ def scan_untrusted(document: Document) -> ScanReport:
         )
     risk = "none"
     for f in findings:
+        # ``info`` (hidden menus and templates) is recorded and does not raise the risk.
+        if f.severity not in RISK_LEVELS:
+            continue
         if RISK_LEVELS.index(f.severity) > RISK_LEVELS.index(risk):
             risk = f.severity
     return ScanReport(document.cite_url, risk, tuple(findings))

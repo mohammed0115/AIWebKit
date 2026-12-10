@@ -438,6 +438,7 @@
                     },
                     "severity": {
                       "enum": [
+                        "info",
                         "low",
                         "medium",
                         "high"

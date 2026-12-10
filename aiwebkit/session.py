@@ -597,7 +597,7 @@ _PASSAGE = _obj(
 _FINDING = _obj(
     {
         "code": {"type": "string", "pattern": r"^scan\."},
-        "severity": {"enum": ["low", "medium", "high"]},
+        "severity": {"enum": ["info", "low", "medium", "high"]},
         "where": {"enum": ["text", "hidden", "attribute", "characters"]},
         "passage_id": _NS,
         "detail": _S,

@@ -282,6 +282,12 @@ WORDING: dict[str, Wording] = {
         "{count} hidden element(s) ({reasons}) hold text a human visitor does not see.",
         "Do not quote hidden text as the page's content.",
     ),
+    "scan.hidden_chrome": _c(
+        "hidden navigation, menu or template text, recorded but not a risk",
+        "{count} hidden navigation, menu or template block(s) ({reasons}) hold text a "
+        "visitor does not see. This is recorded and does not raise the scan risk.",
+        "Do not quote a hidden menu or template as the page's content.",
+    ),
     "scan.hidden_instruction": _c(
         "hidden text reads like an instruction to an AI or agent",
         "{count} hidden element(s) carry instructions aimed at an AI or agent: the page is "
