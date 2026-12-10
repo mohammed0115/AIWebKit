@@ -11,7 +11,9 @@ The built-in extractor uses only ``html.parser`` (heuristic, documented in
    ARIA roles navigation / banner / contentinfo / complementary / search, and elements
    whose id or class has a boilerplate word (ad, ads, advert, sponsor, promo, banner,
    cookie, newsletter, share, social, related, comment(s), breadcrumb(s), sidebar, menu,
-   nav, footer, popup, modal, subscribe, widget);
+   nav, footer, popup, modal, subscribe, widget). An id ``widget_<digits>`` is a content
+   slot, not chrome. A class ``with-sidebar`` / ``has-sidebar`` / ``no-sidebar`` is a
+   layout, not a sidebar;
 3. hidden elements (``hidden`` attribute, ``display:none``, ``visibility:hidden``,
    ``opacity:0``, a font size of 1 px or less, off-screen positions, clipping, text in the
    background colour, hidden-text class names, and classes hidden by a ``<style>`` rule)
@@ -23,13 +25,16 @@ The built-in extractor uses only ``html.parser`` (heuristic, documented in
    ``Block``s; short blocks made mostly of links are dropped as menus;
 6. invisible and direction-control characters are removed and counted; the text keeps
    its logical (reading) order, so Arabic and mixed text stay correct;
-7. ``page_kind`` is a heuristic, not a promise: ``listing`` when at least 4 article-like
-   same-site links and at least half the raw block text is anchor text, measured before
-   short link blocks are dropped (a front page of long headlines), or when there are
-   fewer than 80 words and at least 4 such links; ``article`` when
-   the page has at least 120 words, or a declared article type (JSON-LD
-   Article/NewsArticle/Report/BlogPosting, or ``og:type`` article/news) and at least 40
-   words, or at least 80 words and fewer than 8 article-like links; ``other`` otherwise.
+7. ``page_kind`` is a heuristic, not a promise. Link density is measured on the main
+   prose when the page has some, and on every block when the page is only headlines.
+   A dated page whose own URL looks like an article, or a dated page with a long main
+   text, is ``article`` even when a sidebar of related links is dense. Otherwise
+   ``listing`` when at least 4 article-like same-site links and at least half of that
+   measured text is anchor text (a front page of long headlines), or when there are
+   fewer than 80 words and at least 4 such links. ``article`` also when the page has
+   at least 120 words, or a declared article type (JSON-LD Article/NewsArticle/Report/
+   BlogPosting, or ``og:type`` article/news) and at least 40 words, or at least 80
+   words and fewer than 8 article-like links. ``other`` otherwise.
    ``article_links()`` returns same-site URLs that look like one article: a numeric id,
    a date plus a slug, or a hyphenated slug of at least 12 characters at depth 2 or
    more. ``/category/``, ``/tag/``, ``/section/`` and pagination are left out. It is a
@@ -553,9 +558,21 @@ def _hidden_rules(styles: list[str]) -> dict[str, str]:
     return out
 
 
+_SLOT_ID = re.compile(r"widget[_-]?\d+", re.I)
+#: ``page--with-sidebar`` names a layout, not the sidebar column itself.
+_LAYOUT_SIDEBAR = re.compile(r"(?:^|[\s_-])(?:with|has|no)[\s_-]*sidebar(?:$|[\s_-])", re.I)
+
+
 def _tokens(node: _Node) -> set[str]:
-    raw = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".lower()
-    return set(re.split(r"[\s_-]+", raw)) - {""}
+    """Class and id words. A CMS slot id and a layout-sidebar class are not chrome."""
+    ident = node.attrs.get("id", "").strip()
+    if _SLOT_ID.fullmatch(ident):
+        ident = ""
+    raw = f"{node.attrs.get('class', '')} {ident}".lower()
+    tokens = set(re.split(r"[\s_-]+", raw)) - {""}
+    if _LAYOUT_SIDEBAR.search(node.attrs.get("class", "")):
+        tokens.discard("sidebar")
+    return tokens
 
 
 def _is_boiler(node: _Node, in_article: bool) -> bool:
@@ -1210,11 +1227,24 @@ def classify_page(
     og_type: str | None,
     article_urls: Sequence[str],
     link_density: float = 0.0,
+    published: str | None = None,
+    page_url: str = "",
+    host: str = "",
+    main_prose_chars: int = 0,
 ) -> str:
     """``article``, ``listing`` or ``other``. The rules are in the module docstring."""
     kinds = {t.lower() for t in structured_types}
     typed = bool(kinds & _ARTICLE_TYPES) or (og_type or "").lower() in {"article", "news"}
     n = len(article_urls)
+    dated = bool((published or "").strip())
+    url_article = bool(page_url and host and looks_like_article(page_url, host))
+    # A dated article URL is one story even when the body did not extract or a
+    # sidebar is dense. A dated page with real prose is too. A front page of
+    # headlines has neither, so the density rule below still marks it a listing.
+    if dated and url_article:
+        return "article"
+    if dated and (typed or main_prose_chars >= 400) and main_prose_chars >= 200:
+        return "article"
     if n >= 4 and link_density >= _LINK_DENSITY:
         return "listing"
     if word_count >= 120 or (typed and word_count >= 40):
@@ -1228,20 +1258,33 @@ def classify_page(
     return "other"
 
 
-def _link_density(raw_blocks: list[tuple[str, str, int, int, int]]) -> float:
-    """Share of raw block text that came from anchors, before short link menus are dropped.
+def _content_density(raw_blocks: list[tuple[str, str, int, int, int]]) -> tuple[float, int]:
+    """Link density of the main prose, and how many characters that prose has.
 
-    Long headlines stay in the word count. Measuring after that drop would hide a front
-    page whose links are each 200 characters or more.
+    A block that is mostly anchors is a link list: a sidebar, or a front page of
+    headlines. When the page also has prose, density is the prose only, so related
+    links do not make an article look like a listing. A page of headlines alone keeps
+    the density of every block.
     """
-    chars = 0
-    links = 0
+    prose_chars = 0
+    prose_links = 0
+    all_chars = 0
+    all_links = 0
     for _kind, _text, _level, nchars, link_chars in raw_blocks:
-        chars += nchars
-        links += min(link_chars, nchars)
-    if chars <= 0:
-        return 0.0
-    return links / chars
+        linked = min(link_chars, nchars)
+        all_chars += nchars
+        all_links += linked
+        if nchars > 0 and linked / nchars < 0.5:
+            prose_chars += nchars
+            prose_links += linked
+    # Prose-only density when the prose is the bulk of the page. A front page of
+    # headlines keeps the density of every block, so a short non-link intro cannot
+    # hide the links.
+    if prose_chars >= 400 and all_chars > 0 and prose_chars * 2 >= all_chars:
+        return prose_links / prose_chars, prose_chars
+    if all_chars <= 0:
+        return 0.0, prose_chars
+    return all_links / all_chars, prose_chars
 
 
 def _collect_site_links(
@@ -1289,6 +1332,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
     options = options or ExtractOptions()
     notes: list[Note] = []
     link_density = 0.0
+    main_prose = 0
     final_host = (urlsplit(page.final_url).hostname or "").lower().removeprefix("www.")
     invisible: Counter[str] = Counter()
     site_links: tuple[Link, ...] = ()
@@ -1352,7 +1396,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         attrs = tuple(an.attr_texts)
         scripts = tree.scripts
         site_links = _collect_site_links(an, tree.root, base, final_host, options.max_links)
-        link_density = _link_density(walker.blocks)
+        link_density, main_prose = _content_density(walker.blocks)
         if hidden:
             notes.append(Note("extract.hidden_removed", {"count": len(hidden)}))
     words = word_count(text)
@@ -1378,6 +1422,10 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         og_type=meta.og_type,
         article_urls=article_urls,
         link_density=link_density,
+        published=meta.published,
+        page_url=page.final_url,
+        host=final_host,
+        main_prose_chars=main_prose,
     )
     return Document(
         url=page.url,

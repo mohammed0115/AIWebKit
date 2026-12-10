@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — branch `kits/w3-article-fixes`
+
+### Fixed
+
+- A single article with a sidebar of related links is `article`, not `listing`. Link
+  density is measured on the main prose. A dated article URL stays `article`. A front
+  page of headlines stays `listing`.
+- A CMS slot id `widget_<digits>` and a layout class `with-sidebar` are not chrome, so
+  the article body inside them is kept. A real sidebar is still left out.
+
 ## Unreleased — branch `kits/w2-real-sites`
 
 ### Changed

@@ -4,7 +4,8 @@ L1. **Extraction is heuristic.** The built-in extractor guesses the main content
 tags, ARIA roles, class/id words and paragraph text. It can keep a menu, drop a caption,
 or pick the wrong container on unusual layouts (reported as `extract.whole_body` when no
 container is found). Class-name heuristics are English-centred (`ad`, `sidebar`,
-`related` ...); Arabic class names are not recognised. The optional `readability` extra
+`related` ...); Arabic class names are not recognised. An id `widget_<digits>` and a
+layout class `with-sidebar` / `has-sidebar` / `no-sidebar` are not chrome. The optional `readability` extra
 is a second opinion, not ground truth. Large pages take time: about 1.5 s for a page of
 40 000 elements on a laptop; parsing stops at 200 000 elements.
 
@@ -25,9 +26,9 @@ a page without one is "undated", not new. Near-duplicate detection compares extr
 text with MinHash (64 permutations, word 5-shingles, threshold 0.8): estimates vary by a
 few points, short texts are less reliable, and paraphrased copies are not detected.
 
-L1b. **`page_kind` and `article_links()` are heuristics.** A page whose raw blocks are
-mostly anchors (measured before short link blocks are dropped), and a thin page with
-several article URLs, is `listing`. A long page of prose is `article`. A declared
+L1b. **`page_kind` and `article_links()` are heuristics.** A page of headlines, and a
+thin page with several article URLs, is `listing`. Density ignores a sidebar when the
+page also has prose. A dated article URL with real prose stays `article`. A declared
 article type with a low link ratio stays `article`. `article_links()` keeps a numeric id,
 a date plus a slug, or a
 hyphenated slug of 12+ characters at depth 2+. It skips `/category/`, `/tag/`,

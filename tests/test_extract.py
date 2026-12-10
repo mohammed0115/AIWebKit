@@ -164,6 +164,52 @@ def test_section_and_pagination_links_are_not_articles() -> None:
     assert all(part not in url for url in links for part in blocked)
 
 
+def test_a_dated_article_url_with_no_body_is_not_a_listing() -> None:
+    link = " ".join(["عنوان"] * 40)
+    items = "\n".join(f'<li><a href="/politics/na/{2271100 + n}">{link}</a></li>' for n in range(6))
+    html = f"""<!DOCTYPE html><html><head>
+    <meta property="article:published_time" content="2026-12-10T08:00:00Z">
+    </head><body><ul>{items}</ul></body></html>"""
+    page = extract(_html_page("https://www.okaz.com.sa/politics/na/2279970", html))
+    assert page.published
+    assert page.page_kind == "article"
+
+
+def test_an_article_with_related_links_stays_an_article() -> None:
+    prose = " ".join(["خبر"] * 120)
+    link = " ".join(["عنوان"] * 40)
+    items = "\n".join(f'<li><a href="/politics/na/{2271100 + n}">{link}</a></li>' for n in range(6))
+    html = f"""<!DOCTYPE html><html lang="ar"><head>
+    <meta property="og:type" content="article">
+    <meta property="article:published_time" content="2026-12-10T08:00:00Z">
+    </head><body><article>
+    <h1>عنوان الخبر</h1>
+    <p>{prose}</p>
+    <div><ul>{items}</ul></div>
+    </article></body></html>"""
+    page = extract(_html_page("https://www.okaz.com.sa/politics/na/2279970", html))
+    assert page.published
+    assert page.word_count >= 120
+    assert page.page_kind == "article"
+
+
+def test_a_widget_slot_and_a_layout_sidebar_keep_the_article() -> None:
+    prose = " ".join(["خبر"] * 80)
+    html = f"""<!DOCTYPE html><html lang="ar"><head>
+    <meta property="og:type" content="article">
+    <meta property="article:published_time" content="2026-12-10T08:00:00Z">
+    </head><body>
+    <div class="page__body page__body--with-sidebar">
+      <div id="widget_23287"><article><p>{prose}</p></article></div>
+      <div id="sidebar"><a href="/politics/na/2271101">عنوان جانبي لا يُقرأ</a></div>
+    </div>
+    </body></html>"""
+    page = extract(_html_page("https://www.okaz.com.sa/politics/na/2279970", html))
+    assert "خبر" in page.text
+    assert "عنوان جانبي" not in page.text
+    assert page.page_kind == "article"
+
+
 def test_a_front_page_of_headlines_is_a_listing() -> None:
     blob = " ".join(["تطور"] * 80)
     items = "\n".join(f'<li><a href="/article/{322100 + n}">{blob}</a></li>' for n in range(6))

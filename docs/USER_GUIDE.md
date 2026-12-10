@@ -145,10 +145,13 @@ hidden inside a menu is still `scan.hidden_instruction` (high).
 
 `document.page_kind` is `article`, `listing` or `other` (a heuristic):
 
-- `listing`: at least 4 article-like same-site links and at least half of the raw block
-  text is anchor text, counted before short link blocks are dropped (a front page of
-  long headlines), or fewer than 80 words and at least 4 such links;
-- `article`: at least 120 words, or a declared article type (JSON-LD Article, NewsArticle,
+- `listing`: at least 4 article-like same-site links and at least half of the measured
+  text is anchor text. The measure is the main prose when the page has some, and every
+  block when the page is only headlines (a front page). Also fewer than 80 words and at
+  least 4 such links;
+- `article`: a dated page whose own URL looks like one article and which has real prose,
+  or a dated page with a long main text, even when a sidebar of related links is dense.
+  Also at least 120 words, or a declared article type (JSON-LD Article, NewsArticle,
   Report, BlogPosting, or `og:type` article/news) with at least 40 words, or at least 80
   words and fewer than 8 article-like same-site links;
 - `other`: everything else.
