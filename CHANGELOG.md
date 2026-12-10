@@ -1,0 +1,36 @@
+# Changelog
+
+## 0.1.0a1 — v0 (unreleased, branch `kits/w1-v0`)
+
+First version of the web-reading kit.
+
+### Added
+
+- `fetch` / `WebClient`: SSRF guard (URL rules, every resolved address public, connection
+  to the checked address, checks repeated on every redirect), robots.txt per RFC 9309
+  with crawl-delay, polite per-host pauses, byte limit with cut-and-report, bounded
+  gzip/deflate, connect/read/total timeouts, content-type allow-list, charset detection
+  (BOM, header, meta, UTF-8, Windows-1256 fallback, mismatch report), in-memory cache with
+  ETag / Last-Modified revalidation, stable error codes.
+- `extract`: main-content extraction with `html.parser` (boilerplate and hidden elements
+  removed, headings, paragraphs, lists, quotes, tables kept), title, author, published and
+  modified dates (JSON-LD, meta, `itemprop`, `<time>`), canonical URL, outbound links,
+  language hint and direction (Arabic aware), invisible and bidi characters removed and
+  reported; optional `readability` extra.
+- Passages with stable ids and exact offsets; `cite` citation records with short quotes,
+  hashes and text-fragment links.
+- `scan_untrusted`: instruction-like text (English and Arabic), role-play, chat markup,
+  exfiltration requests, hidden CSS text, attribute stuffing, invisible Unicode.
+- `source_signals`: https, domain type, age, author, date, citations, MinHash
+  near-duplicates, scan risk; never a verdict.
+- Search: `SearxngProvider`, `HttpJsonSearchProvider` with named result mappings,
+  `provider_from_env`.
+- `ResearchSession`: plan approval, budgets (pages, searches, bytes), deduplication by
+  canonical URL and near-duplicate text, `aiwebkit.research_bundle` 1.0.0 export with its
+  JSON Schema in `docs/`.
+- Guidance block on every result from one wording table.
+- Capability registry (`web.*`), gates per call or per approved plan, tool export in
+  three shapes, coverage test.
+- Tools: `tools/fetch.py`, `tools/search.py`, `tools/capabilities.py`,
+  `tools/demo_offline.py`.
+- Offline test suite on a local HTTP server; one opt-in live test.
