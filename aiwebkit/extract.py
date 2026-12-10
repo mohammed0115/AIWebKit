@@ -22,7 +22,15 @@ The built-in extractor uses only ``html.parser`` (heuristic, documented in
 5. headings, paragraphs, list items, quotes, preformatted text and table rows become
    ``Block``s; short blocks made mostly of links are dropped as menus;
 6. invisible and direction-control characters are removed and counted; the text keeps
-   its logical (reading) order, so Arabic and mixed text stay correct.
+   its logical (reading) order, so Arabic and mixed text stay correct;
+7. ``page_kind`` is a heuristic, not a promise: ``article`` when the page has at least
+   120 words, or a declared article type (JSON-LD Article/NewsArticle/Report/BlogPosting,
+   or ``og:type`` article/news) and at least 40 words, or at least 80 words and fewer
+   than 8 article-like same-site links; ``listing`` when there are fewer than 80 words
+   and at least 4 same-site URLs that look like articles; ``other`` otherwise.
+   ``article_links()`` returns those same-site URLs (a slug, ``/article/``, ``/news/``
+   or a year in the path; not the homepage, a tag/category/author/search page, or a
+   file). It is a list of links already on the page, not a search.
 
 Dates (``published``, ``modified``) come from JSON-LD, Open Graph / article meta tags,
 other date meta tags, ``itemprop`` and ``<time datetime>``, in that order, with the
@@ -37,7 +45,7 @@ import importlib.util
 import json
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -183,15 +191,17 @@ class Link:
 
 @dataclass(frozen=True, slots=True)
 class HiddenFragment:
-    """Text a human visitor does not see. ``reason``: why it counts as hidden."""
+    """Text a human visitor does not see. ``reason``: why it counts as hidden.
+    ``chrome``: the element (or an ancestor) is navigation, a menu or a template block."""
 
     reason: str
     tag: str
     text: str
+    chrome: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-safe mapping."""
-        return {"reason": self.reason, "tag": self.tag, "text": self.text}
+        return {"reason": self.reason, "tag": self.tag, "text": self.text, "chrome": self.chrome}
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +255,10 @@ class Document:
     extractor: str = "builtin"
     truncated: bool = False
     notes: tuple[Note, ...] = ()
+    #: ``article``, ``listing`` or ``other``. Heuristic; see the module docstring.
+    page_kind: str = "other"
+    #: Every non-hidden link on the page (content and boilerplate), capped like ``links``.
+    site_links: tuple[Link, ...] = ()
 
     @property
     def text_sha256(self) -> str:
@@ -259,6 +273,24 @@ class Document:
     def passages(self) -> tuple[Passage, ...]:
         """The text split into passages with stable ids and ``[start, end)`` offsets."""
         return split_passages(self.text, self.blocks)
+
+    def article_links(self) -> tuple[str, ...]:
+        """Same-site URLs on this page that look like articles (see the module docstring).
+
+        A research loop follows these when ``page_kind`` is ``listing``. This is not
+        search: only links the page itself already contains are returned.
+        """
+        host = (urlsplit(self.final_url).hostname or "").lower().removeprefix("www.")
+        found: list[str] = []
+        seen: set[str] = set()
+        for link in self.site_links:
+            if link.external or link.url in seen:
+                continue
+            if not looks_like_article(link.url, host):
+                continue
+            seen.add(link.url)
+            found.append(link.url)
+        return tuple(found)
 
     @property
     def guidance(self) -> Guidance:
@@ -292,6 +324,7 @@ class Document:
             "date_source": self.date_source,
             "language": self.language.to_dict(),
             "word_count": self.word_count,
+            "page_kind": self.page_kind,
             "links": [link.to_dict() for link in self.links],
             "hidden": [h.to_dict() for h in self.hidden],
             "attribute_texts": [a.to_dict() for a in self.attribute_texts],
@@ -548,6 +581,30 @@ class _Info:
     p_score: float = 0.0
 
 
+_CHROME_TAGS = frozenset({"nav", "header", "footer"})
+_CHROME_ROLES = frozenset({"navigation", "menu", "menubar", "banner", "contentinfo"})
+_CHROME_CLASS = re.compile(
+    r"(^|[\s_-])(nav|navbar|menu|submenu|footer|header|cookie|breadcrumb|sidebar|"
+    r"widget|template|site-header|site-footer)([\s_-]|$)",
+    re.I,
+)
+
+
+def _node_chrome(node: _Node) -> bool:
+    """True when ``node`` or an ancestor is navigation, a menu or a template block."""
+    current: _Node | None = node
+    while current is not None and current.tag != "#root":
+        if current.tag in _CHROME_TAGS:
+            return True
+        if current.attrs.get("role", "").lower().strip() in _CHROME_ROLES:
+            return True
+        blob = f"{current.attrs.get('class', '')} {current.attrs.get('id', '')}"
+        if _CHROME_CLASS.search(blob):
+            return True
+        current = current.parent
+    return False
+
+
 class _Analyzer:
     def __init__(self, tree: _TreeBuilder, base: str, options: ExtractOptions) -> None:
         self.tree = tree
@@ -591,7 +648,9 @@ class _Analyzer:
         if own_hidden is not None and hidden is None and node.tag not in _NEVER:
             text = self.plain(node, include_hidden=True)
             if text:
-                self.hidden.append(HiddenFragment(own_hidden, node.tag, text[:2000]))
+                self.hidden.append(
+                    HiddenFragment(own_hidden, node.tag, text[:2000], chrome=_node_chrome(node))
+                )
         for attr in ("alt", "title", "aria-label", "aria-description"):
             value = node.attrs.get(attr, "").strip()
             if value and node.tag not in ("html", "link", "meta", "abbr"):
@@ -1006,6 +1065,150 @@ def _readability_text(html: str) -> str | None:
     return text if isinstance(text, str) else None
 
 
+_ARTICLE_TYPES = frozenset(
+    {"article", "newsarticle", "report", "blogposting", "analysisnewsarticle"}
+)
+_SKIP_FIRST = frozenset(
+    {
+        "tag",
+        "tags",
+        "category",
+        "categories",
+        "author",
+        "authors",
+        "search",
+        "login",
+        "signin",
+        "signup",
+        "wp-admin",
+        "wp-json",
+        "feed",
+        "rss",
+        "page",
+        "topics",
+        "topic",
+        "comment",
+        "comments",
+        "user",
+        "users",
+        "account",
+    }
+)
+_FILE_EXT = frozenset(
+    {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".pdf",
+        ".css",
+        ".js",
+        ".xml",
+        ".zip",
+        ".mp4",
+        ".mp3",
+        ".ico",
+    }
+)
+_HOME = frozenset({"", "/", "/ar", "/en", "/index.html", "/index.php", "/home"})
+
+
+def looks_like_article(url: str, host: str) -> bool:
+    """A same-site URL that is probably one article, not a section, a file or the homepage.
+
+    Documented heuristic (docs/USER_GUIDE.md): the host matches ``host`` (already without
+    ``www.``), the path is not a homepage or a tag/category/author/search path, the last
+    segment is not a bare year, and the path contains ``article``, ``/news/``, a ``/20xx/``
+    segment, a hyphenated slug of 8+ characters, or a last segment of 16+ non-digit
+    characters.
+    """
+    parts = urlsplit(url)
+    link_host = (parts.hostname or "").lower().removeprefix("www.")
+    if not host or link_host != host:
+        return False
+    path = parts.path or "/"
+    if path.rstrip("/").lower() in _HOME or path == "/":
+        return False
+    low = path.lower()
+    name = low.rsplit("/", 1)[-1]
+    suffix = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+    if suffix in _FILE_EXT:
+        return False
+    segments = [s for s in path.split("/") if s]
+    if not segments or segments[0].lower() in _SKIP_FIRST:
+        return False
+    if any(s.lower() in {"feed", "rss", "wp-json", "wp-admin"} for s in segments):
+        return False
+    last = segments[-1]
+    if re.fullmatch(r"20\d{2}", last) or re.fullmatch(r"page-?\d+", last, re.I):
+        return False
+    if "article" in low or "/news/" in f"/{low.strip('/')}/" or re.search(r"/20\d{2}/", low):
+        return True
+    if "-" in last and len(last) >= 8:
+        return True
+    return len(last) >= 16 and not last.isdigit()
+
+
+def classify_page(
+    *,
+    word_count: int,
+    structured_types: tuple[str, ...],
+    og_type: str | None,
+    article_urls: Sequence[str],
+) -> str:
+    """``article``, ``listing`` or ``other``. The rules are in the module docstring."""
+    kinds = {t.lower() for t in structured_types}
+    typed = bool(kinds & _ARTICLE_TYPES) or (og_type or "").lower() in {"article", "news"}
+    n = len(article_urls)
+    if word_count >= 120 or (typed and word_count >= 40):
+        return "article"
+    if word_count >= 80 and n < 8:
+        return "article"
+    if n >= 4 and word_count < 80:
+        return "listing"
+    if word_count >= 80:
+        return "article"
+    return "other"
+
+
+def _collect_site_links(
+    an: _Analyzer, root: _Node, base: str, host: str, limit: int
+) -> tuple[Link, ...]:
+    """Non-hidden links anywhere on the page, including boilerplate the text drops."""
+    found: dict[str, Link] = {}
+    for node in _iter_nodes(root):
+        if node.tag != "a":
+            continue
+        info = an.info.get(id(node))
+        if info is not None and info.hidden:
+            continue
+        href = node.attrs.get("href", "").strip()
+        if not href or href.startswith(("#", "javascript:", "mailto:", "tel:", "data:")):
+            continue
+        url = urljoin(base, href).split("#", 1)[0]
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or url in found:
+            continue
+        if len(found) >= limit:
+            break
+        link_host = parts.hostname.lower().removeprefix("www.")
+        found[url] = Link(url, an.plain(node)[:300], link_host != host)
+    return tuple(found.values())
+
+
+def _article_urls(links: tuple[Link, ...], host: str) -> tuple[str, ...]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for link in links:
+        if link.external or link.url in seen or not looks_like_article(link.url, host):
+            continue
+        seen.add(link.url)
+        out.append(link.url)
+    return tuple(out)
+
+
 def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Document:
     """Readable text, metadata and provenance of a fetched page (heuristic; see the module
     docstring). Nothing in the page is run or followed.
@@ -1016,6 +1219,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
     notes: list[Note] = []
     final_host = (urlsplit(page.final_url).hostname or "").lower().removeprefix("www.")
     invisible: Counter[str] = Counter()
+    site_links: tuple[Link, ...] = ()
     if page.content_type == "text/plain":
         text, blocks = _plain_document(page, invisible)
         lang = language_hint(text, page.headers.get("content-language"))
@@ -1075,6 +1279,7 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         hidden = tuple(an.hidden)
         attrs = tuple(an.attr_texts)
         scripts = tree.scripts
+        site_links = _collect_site_links(an, tree.root, base, final_host, options.max_links)
         if hidden:
             notes.append(Note("extract.hidden_removed", {"count": len(hidden)}))
     words = word_count(text)
@@ -1093,6 +1298,13 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         notes.append(Note("extract.no_date"))
     if not meta.author:
         notes.append(Note("extract.no_author"))
+    article_urls = _article_urls(site_links, final_host)
+    kind = classify_page(
+        word_count=words,
+        structured_types=tuple(meta.types),
+        og_type=meta.og_type,
+        article_urls=article_urls,
+    )
     return Document(
         url=page.url,
         final_url=page.final_url,
@@ -1120,6 +1332,8 @@ def extract(page: FetchedPage, options: ExtractOptions | None = None) -> Documen
         extractor=extractor,
         truncated=page.truncated,
         notes=tuple(notes),
+        page_kind=kind,
+        site_links=site_links,
     )
 
 

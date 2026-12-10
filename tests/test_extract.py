@@ -96,6 +96,24 @@ def test_hidden_text_is_removed_and_kept_for_the_scan() -> None:
     assert "extract.hidden_removed" in codes and "extract.invisible_chars" in codes
 
 
+def test_page_kind_article_listing_and_links() -> None:
+    article = extract(AR)
+    assert article.page_kind == "article"
+    listing = extract(page_of("listing.html", "https://news.example.sd/ar"))
+    assert listing.page_kind == "listing"
+    assert listing.word_count < 80
+    links = listing.article_links()
+    assert "https://news.example.sd/ar/border-talks-resume-in-the-east" in links
+    assert "https://news.example.sd/ar/gold-prices-move-in-khartoum" in links
+    assert "https://news.example.sd/ar/nile-levels-after-the-rain" in links
+    assert "https://news.example.sd/news/2026/harvest-report-kassala" in links
+    assert all("other.example.org" not in url for url in links)
+    assert all("/tag/" not in url and not url.endswith(".jpg") for url in links)
+    assert "https://news.example.sd/ar" not in links
+    menu = extract(page_of("hidden_menu.html", "https://news.example.sd/ar/border-talks"))
+    assert menu.page_kind == "article"
+
+
 def test_plain_text_page() -> None:
     d = extract(page_of("plain.txt", "https://x.example.org/b.txt", "text/plain"))
     assert d.extractor == "plain_text"
