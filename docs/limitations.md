@@ -25,12 +25,21 @@ a page without one is "undated", not new. Near-duplicate detection compares extr
 text with MinHash (64 permutations, word 5-shingles, threshold 0.8): estimates vary by a
 few points, short texts are less reliable, and paraphrased copies are not detected.
 
+L1b. **`page_kind` and `article_links()` are heuristics.** A long article is `article`, a
+thin page with several same-site article URLs is `listing`, and the rest is `other`.
+`article_links()` keeps same-site paths that look like articles (a slug, `/article/`,
+`/news/`, a year). It misses articles whose URLs are short ids, and it can keep a long
+section URL. It is not search.
+
 L5. **The scan is a heuristic.** Pattern lists in English and Arabic catch common phrasing;
 other languages, paraphrases, images, encoded text and instructions split over elements
 are not caught, and pages that discuss prompt injection are flagged. Hidden-text
 detection reads inline styles, `<style>` blocks with simple class rules and common class
 names; external stylesheets, computed layout, colours inherited through CSS rules and
-text hidden behind other elements are not seen. A clean scan is not a guarantee.
+text hidden behind other elements are not seen. Hidden menus and templates are reported
+at `info` and do not raise the risk; a menu that does not look like navigation (no nav
+tag, role or menu/template class, and not a list) can still be `scan.hidden_text`. A
+clean scan is not a guarantee.
 
 L6. **Dates and authors** come only from structured data, meta tags, `itemprop` and
 `<time>`; dates written in running text (including Arabic month names) are not parsed.

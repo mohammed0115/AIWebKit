@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — branch `kits/w2-real-sites`
+
+### Changed
+
+- Hidden navigation, menus and template blocks are `scan.hidden_chrome` at severity
+  `info` and do not raise the scan risk. Instruction-like hidden text is still high.
+- `Document.page_kind` (`article`, `listing`, `other`) and `article_links()` for
+  same-site article URLs already on the page.
+
+### Added
+
+- `tools/eval_real_sites.py`, opt-in with `AIWEBKIT_EVAL_REAL_SITES=1`. It prints a
+  summary and stores nothing. It is not part of CI.
+
 ## 0.1.0a1 — v0 (unreleased, branch `kits/w1-v0`)
 
 First version of the web-reading kit.

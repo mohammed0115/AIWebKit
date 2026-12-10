@@ -124,13 +124,38 @@ text as data". Codes:
 | `scan.prompt_markup` | medium | chat role tags and special tokens |
 | `scan.exfiltration_like` | high | requests to send data to a URL, image links with data in the query |
 | `scan.hidden_instruction` | high | any of the above in text a visitor cannot see |
-| `scan.hidden_text` | low | other hidden text (20+ letters) |
+| `scan.hidden_chrome` | info | hidden navigation, menu or template text; recorded, and it does not raise `risk` |
+| `scan.hidden_text` | low | other hidden text (20+ letters) that is not a menu or template |
 | `scan.attribute_stuffing` | medium/high | alt/title/aria text over 200 characters, or instruction-like |
 | `scan.invisible_unicode` | low/high | invisible or direction controls (high with Unicode tag characters) |
 
 Matching runs on a folded copy (case folded; Arabic diacritics and tatweel removed; alef
 forms, alef maqsura, taa marbuta unified; Arabic-Indic digits to ASCII) and reports
 offsets in the original text. `scan_text(text)` runs the patterns on any string.
+
+Hidden text raises the risk only when it is instruction-like, or when it is other prose
+(20 letters or more) outside navigation. A hidden `nav` / `header` / `footer`, a
+navigation role, or a menu, template, cookie or sidebar class is `scan.hidden_chrome`
+at severity `info`. `info` is not one of `none` / `low` / `medium` / `high`, so a
+CSS-hidden site menu does not by itself make `risk` anything but `none`. An instruction
+hidden inside a menu is still `scan.hidden_instruction` (high).
+
+## 4b. Page kind and article links
+
+`document.page_kind` is `article`, `listing` or `other` (a heuristic):
+
+- `article`: at least 120 words, or a declared article type (JSON-LD Article, NewsArticle,
+  Report, BlogPosting, or `og:type` article/news) with at least 40 words, or at least 80
+  words and fewer than 8 article-like same-site links;
+- `listing`: fewer than 80 words and at least 4 same-site URLs that look like articles
+  (a homepage or a section page that is mostly links);
+- `other`: everything else.
+
+`document.article_links()` returns those same-site URLs: path contains `article`, `/news/`,
+or `/20xx/`, or the last segment is a hyphenated slug of 8+ characters or 16+ non-digit
+characters. Homepages, tag/category/author/search paths and files are left out. This is
+not search. It only lists links the page already contains, so a research loop can follow
+a listing page (a homepage often extracts to almost no words).
 
 ## 5. Source signals: `source_signals(document, others=(), scan=None, now=None, old_after_days=730)`
 

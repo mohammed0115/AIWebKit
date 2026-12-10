@@ -69,7 +69,8 @@ anything a page says. `scan_untrusted` flags:
 - hidden text: `display:none`, `visibility:hidden`, `opacity:0`, fonts of 1 px or less,
   off-screen positions, clipping, text in the background colour (white on white), hidden
   class names and classes hidden by `<style>` rules; hidden instruction-like text is high
-  severity;
+  severity; hidden navigation, menus and template blocks are reported at `info` and do
+  not raise the risk (a site menu is not an attack); other hidden prose stays low;
 - alt/title/aria attributes that are very long or instruction-like;
 - zero-width, direction-control and Unicode tag characters (tag characters can smuggle
   ASCII text invisibly: high severity). These are also removed from the extracted text.
